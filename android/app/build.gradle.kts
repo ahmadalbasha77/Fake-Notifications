@@ -16,7 +16,7 @@ if (keystorePropertiesFile.exists()) {
 }
 
 android {
-    namespace = "com.faceinsightai.app"
+    namespace = "com.animalmatchai.app"
     compileSdk = flutter.compileSdkVersion
     ndkVersion = flutter.ndkVersion
 
@@ -30,7 +30,7 @@ android {
     }
 
     defaultConfig {
-        applicationId = "com.faceinsightai.app"
+        applicationId = "com.animalmatchai.app"
         minSdk = flutter.minSdkVersion
         targetSdk = 35
         versionCode = 1

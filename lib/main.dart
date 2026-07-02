@@ -1,442 +1,643 @@
 import 'dart:async';
 import 'dart:io';
 import 'dart:math';
+import 'dart:ui';
 
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 
+// ---------------------------------------------------------------------------
+// Entry point + language detection (auto, no manual switch)
+// ---------------------------------------------------------------------------
+
+bool _isArabic = false;
+
 void main() {
-  runApp(const FaceInsightApp());
+  WidgetsFlutterBinding.ensureInitialized();
+  final Locale deviceLocale = WidgetsBinding.instance.platformDispatcher.locale;
+  _isArabic = deviceLocale.languageCode.toLowerCase() == 'ar';
+  runApp(const AnimalMatchApp());
 }
 
-class FaceInsightApp extends StatelessWidget {
-  const FaceInsightApp({super.key});
+// ---------------------------------------------------------------------------
+// Ad placeholders — no SDK wired up yet, just the call sites.
+// ---------------------------------------------------------------------------
+
+void showBannerAd() {
+  // TODO: integrate a banner ad SDK here.
+}
+
+void showInterstitialAd() {
+  // TODO: integrate an interstitial ad SDK here.
+}
+
+void showRewardedAd() {
+  // TODO: integrate a rewarded ad SDK here.
+}
+
+// ---------------------------------------------------------------------------
+// Localization (English / Arabic, auto-detected, no in-app switch)
+// ---------------------------------------------------------------------------
+
+const Map<String, String> _en = {
+  'appName': 'Animal Match AI',
+  'poweredByAi': 'Powered by AI',
+  'homeSubtitle': 'Discover your inner spirit animal instantly',
+  'uploadPhoto': 'Upload Photo',
+  'privacyTitle': 'Your Privacy Matters',
+  'privacy1': 'Your photo never leaves your device',
+  'privacy2': 'Your photo is never stored',
+  'privacy3': 'For entertainment purposes only',
+  'scanStep1': 'Initializing AI...',
+  'scanStep2': 'Loading Neural Engine...',
+  'scanStep3': 'Matching Animal Database...',
+  'scanStep4': 'Generating Personality...',
+  'scanStep5': 'Creating Report...',
+  'scanStep6': 'Analysis Complete...',
+  'resultsTitle': 'Your Spirit Animal',
+  'matchLabel': 'Match',
+  'topMatches': 'Top 5 Matches',
+  'fullReport': 'Full Personality Report',
+  'scanAgain': 'Scan Again',
+};
+
+const Map<String, String> _ar = {
+  'appName': 'مطابقة الحيوان بالذكاء الاصطناعي',
+  'poweredByAi': 'مدعوم بالذكاء الاصطناعي',
+  'homeSubtitle': 'اكتشف حيوانك الروحي فورًا',
+  'uploadPhoto': 'رفع صورة',
+  'privacyTitle': 'خصوصيتك تهمنا',
+  'privacy1': 'صورتك لا تغادر جهازك أبدًا',
+  'privacy2': 'صورتك لا يتم حفظها أبدًا',
+  'privacy3': 'لأغراض الترفيه فقط',
+  'scanStep1': 'جارٍ تهيئة الذكاء الاصطناعي...',
+  'scanStep2': 'جارٍ تحميل المحرك العصبي...',
+  'scanStep3': 'جارٍ مطابقة قاعدة بيانات الحيوانات...',
+  'scanStep4': 'جارٍ توليد الشخصية...',
+  'scanStep5': 'جارٍ إنشاء التقرير...',
+  'scanStep6': 'اكتمل التحليل...',
+  'resultsTitle': 'حيوانك الروحي',
+  'matchLabel': 'نسبة التطابق',
+  'topMatches': 'أفضل 5 تطابقات',
+  'fullReport': 'التقرير الكامل للشخصية',
+  'scanAgain': 'إعادة التحليل',
+};
+
+String tr(String key) => (_isArabic ? _ar[key] : _en[key]) ?? key;
+
+int _clampInt(int value, int lo, int hi) {
+  if (value < lo) return lo;
+  if (value > hi) return hi;
+  return value;
+}
+
+// ---------------------------------------------------------------------------
+// Data models
+// ---------------------------------------------------------------------------
+
+class _AnimalDef {
+  final String en;
+  final String ar;
+  final String emoji;
+  const _AnimalDef(this.en, this.ar, this.emoji);
+}
+
+enum _MetricType { percent, number, text }
+
+class _MetricDef {
+  final String en;
+  final String ar;
+  final _MetricType type;
+  final List<List<String>>? options;
+  final List<Color>? swatches;
+  const _MetricDef(this.en, this.ar, this.type, {this.options, this.swatches});
+}
+
+class _MetricResult {
+  final _MetricDef def;
+  final int? percent;
+  final String text;
+  final Color? color;
+  const _MetricResult({required this.def, this.percent, this.text = '', this.color});
+}
+
+class ScanResult {
+  final _AnimalDef primary;
+  final int primaryPercent;
+  final List<MapEntry<_AnimalDef, int>> topMatches;
+  final List<_MetricResult> metrics;
+  const ScanResult({
+    required this.primary,
+    required this.primaryPercent,
+    required this.topMatches,
+    required this.metrics,
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Animal database (80+ entries)
+// ---------------------------------------------------------------------------
+
+final List<_AnimalDef> _animals = [
+  _AnimalDef('Lion', 'الأسد', '🦁'),
+  _AnimalDef('Tiger', 'النمر', '🐯'),
+  _AnimalDef('Wolf', 'الذئب', '🐺'),
+  _AnimalDef('Fox', 'الثعلب', '🦊'),
+  _AnimalDef('Eagle', 'النسر', '🦅'),
+  _AnimalDef('Owl', 'البومة', '🦉'),
+  _AnimalDef('Falcon', 'الصقر', '🦅'),
+  _AnimalDef('Hawk', 'الباز', '🦅'),
+  _AnimalDef('Panther', 'الفهد الأسود', '🐆'),
+  _AnimalDef('Leopard', 'النمر المرقط', '🐆'),
+  _AnimalDef('Cheetah', 'الفهد', '🐆'),
+  _AnimalDef('Jaguar', 'الجاغوار', '🐆'),
+  _AnimalDef('Lynx', 'الوشق', '🐱'),
+  _AnimalDef('Bear', 'الدب', '🐻'),
+  _AnimalDef('Panda', 'الباندا', '🐼'),
+  _AnimalDef('Koala', 'الكوالا', '🐨'),
+  _AnimalDef('Elephant', 'الفيل', '🐘'),
+  _AnimalDef('Rhino', 'وحيد القرن', '🦏'),
+  _AnimalDef('Hippo', 'فرس النهر', '🦛'),
+  _AnimalDef('Giraffe', 'الزرافة', '🦒'),
+  _AnimalDef('Zebra', 'الحمار الوحشي', '🦓'),
+  _AnimalDef('Camel', 'الجمل', '🐫'),
+  _AnimalDef('Horse', 'الحصان', '🐴'),
+  _AnimalDef('Deer', 'الغزال', '🦌'),
+  _AnimalDef('Bison', 'البيسون', '🦬'),
+  _AnimalDef('Buffalo', 'الجاموس', '🐃'),
+  _AnimalDef('Goat', 'الماعز', '🐐'),
+  _AnimalDef('Sheep', 'الخروف', '🐑'),
+  _AnimalDef('Cow', 'البقرة', '🐄'),
+  _AnimalDef('Pig', 'الخنزير', '🐷'),
+  _AnimalDef('Donkey', 'الحمار', '🐴'),
+  _AnimalDef('Rabbit', 'الأرنب', '🐰'),
+  _AnimalDef('Squirrel', 'السنجاب', '🐿️'),
+  _AnimalDef('Hedgehog', 'القنفذ', '🦔'),
+  _AnimalDef('Beaver', 'القندس', '🦫'),
+  _AnimalDef('Otter', 'ثعلب الماء', '🦦'),
+  _AnimalDef('Raccoon', 'الراكون', '🦝'),
+  _AnimalDef('Skunk', 'الظربان', '🦨'),
+  _AnimalDef('Bat', 'الخفاش', '🦇'),
+  _AnimalDef('Mouse', 'الفأر', '🐭'),
+  _AnimalDef('Rat', 'الجرذ', '🐀'),
+  _AnimalDef('Hamster', 'الهامستر', '🐹'),
+  _AnimalDef('Cat', 'القطة', '🐱'),
+  _AnimalDef('Dog', 'الكلب', '🐶'),
+  _AnimalDef('Wolverine', 'الولفرين', '🦡'),
+  _AnimalDef('Badger', 'الغرير', '🦡'),
+  _AnimalDef('Gorilla', 'الغوريلا', '🦍'),
+  _AnimalDef('Chimpanzee', 'الشمبانزي', '🐵'),
+  _AnimalDef('Monkey', 'القرد', '🐒'),
+  _AnimalDef('Orangutan', 'إنسان الغاب', '🦧'),
+  _AnimalDef('Sloth', 'الكسلان', '🦥'),
+  _AnimalDef('Kangaroo', 'الكنغر', '🦘'),
+  _AnimalDef('Dolphin', 'الدلفين', '🐬'),
+  _AnimalDef('Whale', 'الحوت', '🐳'),
+  _AnimalDef('Shark', 'القرش', '🦈'),
+  _AnimalDef('Seal', 'الفقمة', '🦭'),
+  _AnimalDef('Octopus', 'الأخطبوط', '🐙'),
+  _AnimalDef('Crab', 'السلطعون', '🦀'),
+  _AnimalDef('Jellyfish', 'قنديل البحر', '🎐'),
+  _AnimalDef('Starfish', 'نجم البحر', '⭐'),
+  _AnimalDef('Seahorse', 'فرس البحر', '🐠'),
+  _AnimalDef('Turtle', 'السلحفاة', '🐢'),
+  _AnimalDef('Crocodile', 'التمساح', '🐊'),
+  _AnimalDef('Snake', 'الثعبان', '🐍'),
+  _AnimalDef('Chameleon', 'الحرباء', '🦎'),
+  _AnimalDef('Frog', 'الضفدع', '🐸'),
+  _AnimalDef('Penguin', 'البطريق', '🐧'),
+  _AnimalDef('Swan', 'البجعة', '🦢'),
+  _AnimalDef('Peacock', 'الطاووس', '🦚'),
+  _AnimalDef('Flamingo', 'طائر النحام', '🦩'),
+  _AnimalDef('Parrot', 'الببغاء', '🦜'),
+  _AnimalDef('Hummingbird', 'الطائر الطنان', '🐦'),
+  _AnimalDef('Dove', 'الحمامة', '🕊️'),
+  _AnimalDef('Crow', 'الغراب', '🐦'),
+  _AnimalDef('Rooster', 'الديك', '🐓'),
+  _AnimalDef('Turkey', 'الديك الرومي', '🦃'),
+  _AnimalDef('Butterfly', 'الفراشة', '🦋'),
+  _AnimalDef('Bee', 'النحلة', '🐝'),
+  _AnimalDef('Spider', 'العنكبوت', '🕷️'),
+  _AnimalDef('Scorpion', 'العقرب', '🦂'),
+  _AnimalDef('Ant', 'النملة', '🐜'),
+];
+
+// ---------------------------------------------------------------------------
+// Metric database (58 entries, well over the 50 required)
+// ---------------------------------------------------------------------------
+
+final List<_MetricDef> _percentMetrics = [
+  _MetricDef('Confidence', 'الثقة', _MetricType.percent),
+  _MetricDef('Leadership', 'القيادة', _MetricType.percent),
+  _MetricDef('Power', 'القوة', _MetricType.percent),
+  _MetricDef('Wisdom', 'الحكمة', _MetricType.percent),
+  _MetricDef('Luck', 'الحظ', _MetricType.percent),
+  _MetricDef('Speed', 'السرعة', _MetricType.percent),
+  _MetricDef('Memory', 'الذاكرة', _MetricType.percent),
+  _MetricDef('Energy', 'الطاقة', _MetricType.percent),
+  _MetricDef('Charisma', 'الكاريزما', _MetricType.percent),
+  _MetricDef('Adventure', 'روح المغامرة', _MetricType.percent),
+  _MetricDef('Curiosity', 'الفضول', _MetricType.percent),
+  _MetricDef('Communication', 'التواصل', _MetricType.percent),
+  _MetricDef('Fitness', 'اللياقة', _MetricType.percent),
+  _MetricDef('Creativity', 'الإبداع', _MetricType.percent),
+  _MetricDef('Courage', 'الشجاعة', _MetricType.percent),
+  _MetricDef('Calmness', 'الهدوء', _MetricType.percent),
+  _MetricDef('Explorer Level', 'مستوى الاستكشاف', _MetricType.percent),
+  _MetricDef('Guardian Level', 'مستوى الحراسة', _MetricType.percent),
+  _MetricDef('Survival Rate', 'معدل البقاء', _MetricType.percent),
+  _MetricDef('Hero Score', 'نقاط البطولة', _MetricType.percent),
+  _MetricDef('Legend Score', 'نقاط الأسطورة', _MetricType.percent),
+  _MetricDef('Future Success', 'النجاح المستقبلي', _MetricType.percent),
+  _MetricDef('Aura Strength', 'قوة الهالة', _MetricType.percent),
+  _MetricDef('Intuition', 'الحدس', _MetricType.percent),
+  _MetricDef('Discipline', 'الانضباط', _MetricType.percent),
+  _MetricDef('Patience', 'الصبر', _MetricType.percent),
+  _MetricDef('Focus', 'التركيز', _MetricType.percent),
+  _MetricDef('Empathy', 'التعاطف', _MetricType.percent),
+  _MetricDef('Loyalty', 'الولاء', _MetricType.percent),
+  _MetricDef('Independence', 'الاستقلالية', _MetricType.percent),
+  _MetricDef('Humor', 'روح الدعابة', _MetricType.percent),
+  _MetricDef('Kindness', 'اللطف', _MetricType.percent),
+  _MetricDef('Honesty', 'الصدق', _MetricType.percent),
+  _MetricDef('Resilience', 'المرونة', _MetricType.percent),
+  _MetricDef('Ambition', 'الطموح', _MetricType.percent),
+  _MetricDef('Stealth', 'التخفي', _MetricType.percent),
+  _MetricDef('Agility', 'الرشاقة', _MetricType.percent),
+  _MetricDef('Stamina', 'التحمل', _MetricType.percent),
+  _MetricDef('Intelligence', 'الذكاء', _MetricType.percent),
+  _MetricDef('Instinct', 'الغريزة', _MetricType.percent),
+  _MetricDef('Balance', 'التوازن', _MetricType.percent),
+  _MetricDef('Vision', 'البصيرة', _MetricType.percent),
+  _MetricDef('Persistence', 'المثابرة', _MetricType.percent),
+  _MetricDef('Optimism', 'التفاؤل', _MetricType.percent),
+  _MetricDef('Adaptability', 'القدرة على التكيف', _MetricType.percent),
+  _MetricDef('Teamwork', 'العمل الجماعي', _MetricType.percent),
+  _MetricDef('Mystery', 'الغموض', _MetricType.percent),
+  _MetricDef('Elegance', 'الأناقة', _MetricType.percent),
+  _MetricDef('Boldness', 'الجرأة', _MetricType.percent),
+  _MetricDef('Serenity', 'الصفاء', _MetricType.percent),
+  _MetricDef('Magnetism', 'الجاذبية', _MetricType.percent),
+];
+
+final List<List<String>> _luckyColorOptions = [
+  ['Red', 'أحمر'],
+  ['Blue', 'أزرق'],
+  ['Green', 'أخضر'],
+  ['Purple', 'بنفسجي'],
+  ['Gold', 'ذهبي'],
+  ['Silver', 'فضي'],
+  ['Orange', 'برتقالي'],
+  ['Turquoise', 'فيروزي'],
+];
+
+final List<Color> _luckyColorSwatches = [
+  const Color(0xFFE53935),
+  const Color(0xFF1E88E5),
+  const Color(0xFF43A047),
+  const Color(0xFF8E24AA),
+  const Color(0xFFFFB300),
+  const Color(0xFFB0BEC5),
+  const Color(0xFFFB8C00),
+  const Color(0xFF00ACC1),
+];
+
+final List<List<String>> _luckyDayOptions = [
+  ['Sunday', 'الأحد'],
+  ['Monday', 'الاثنين'],
+  ['Tuesday', 'الثلاثاء'],
+  ['Wednesday', 'الأربعاء'],
+  ['Thursday', 'الخميس'],
+  ['Friday', 'الجمعة'],
+  ['Saturday', 'السبت'],
+];
+
+final List<List<String>> _elementOptions = [
+  ['Fire', 'نار'],
+  ['Water', 'ماء'],
+  ['Earth', 'تراب'],
+  ['Air', 'هواء'],
+  ['Lightning', 'برق'],
+  ['Ice', 'جليد'],
+];
+
+final List<List<String>> _creatureOptions = [
+  ['Dragon', 'تنين'],
+  ['Phoenix', 'عنقاء'],
+  ['Unicorn', 'يونيكورن'],
+  ['Griffin', 'جريفين'],
+  ['Kraken', 'كراكن'],
+  ['Pegasus', 'بيغاسوس'],
+  ['Sphinx', 'أبو الهول'],
+  ['Chimera', 'كيميرا'],
+];
+
+final List<List<String>> _archetypeOptions = [
+  ['The Guardian', 'الحارس'],
+  ['The Rebel', 'المتمرد'],
+  ['The Sage', 'الحكيم'],
+  ['The Trickster', 'الماكر'],
+  ['The Warrior', 'المحارب'],
+  ['The Explorer', 'المستكشف'],
+  ['The Healer', 'المعالج'],
+  ['The Mastermind', 'العقل المدبر'],
+];
+
+final List<List<String>> _talentOptions = [
+  ['Singing', 'الغناء'],
+  ['Painting', 'الرسم'],
+  ['Strategy', 'التخطيط الاستراتيجي'],
+  ['Cooking', 'الطهي'],
+  ['Leadership', 'القيادة'],
+  ['Storytelling', 'سرد القصص'],
+  ['Invention', 'الابتكار'],
+  ['Athletics', 'الرياضة'],
+];
+
+final List<_MetricDef> _categoricalMetrics = [
+  _MetricDef('Lucky Color', 'اللون المحظوظ', _MetricType.text,
+      options: _luckyColorOptions, swatches: _luckyColorSwatches),
+  _MetricDef('Lucky Number', 'الرقم المحظوظ', _MetricType.number),
+  _MetricDef('Lucky Day', 'اليوم المحظوظ', _MetricType.text, options: _luckyDayOptions),
+  _MetricDef('Spirit Element', 'العنصر الروحي', _MetricType.text, options: _elementOptions),
+  _MetricDef('Mythical Creature', 'الكائن الأسطوري', _MetricType.text, options: _creatureOptions),
+  _MetricDef('Movie Character', 'الشخصية السينمائية', _MetricType.text, options: _archetypeOptions),
+  _MetricDef('Hidden Talent', 'الموهبة الخفية', _MetricType.text, options: _talentOptions),
+];
+
+final List<_MetricDef> _allMetrics = [..._percentMetrics, ..._categoricalMetrics];
+
+// ---------------------------------------------------------------------------
+// Random result generation — pure Random(), never based on the image itself.
+// ---------------------------------------------------------------------------
+
+_MetricResult _generateMetricResult(_MetricDef def, Random rnd) {
+  switch (def.type) {
+    case _MetricType.percent:
+      return _MetricResult(def: def, percent: 40 + rnd.nextInt(61));
+    case _MetricType.number:
+      return _MetricResult(def: def, text: '${1 + rnd.nextInt(99)}');
+    case _MetricType.text:
+      final options = def.options!;
+      final idx = rnd.nextInt(options.length);
+      final swatches = def.swatches;
+      return _MetricResult(
+        def: def,
+        text: _isArabic ? options[idx][1] : options[idx][0],
+        color: swatches != null ? swatches[idx] : null,
+      );
+  }
+}
+
+ScanResult generateScanResult() {
+  final rnd = Random();
+  final shuffled = List<_AnimalDef>.from(_animals)..shuffle(rnd);
+  final chosen = shuffled.take(5).toList();
+
+  final percents = <int>[90 + rnd.nextInt(10)];
+  for (int i = 1; i < 5; i++) {
+    final next = percents.last - (5 + rnd.nextInt(12));
+    percents.add(_clampInt(next, 35, 100));
+  }
+
+  final topMatches = List.generate(5, (i) => MapEntry(chosen[i], percents[i]));
+  final metrics = _allMetrics.map((m) => _generateMetricResult(m, rnd)).toList();
+
+  return ScanResult(
+    primary: chosen[0],
+    primaryPercent: percents[0],
+    topMatches: topMatches,
+    metrics: metrics,
+  );
+}
+
+// ---------------------------------------------------------------------------
+// App shell
+// ---------------------------------------------------------------------------
+
+class AnimalMatchApp extends StatelessWidget {
+  const AnimalMatchApp({super.key});
 
   @override
   Widget build(BuildContext context) {
+    final seedScheme = ColorScheme.fromSeed(
+      seedColor: const Color(0xFF6C5CE7),
+      brightness: Brightness.dark,
+    );
+
     return MaterialApp(
-      title: 'Face Insight AI',
       debugShowCheckedModeBanner: false,
+      title: 'Animal Match AI',
       theme: ThemeData(
         useMaterial3: true,
-        brightness: Brightness.dark,
-        scaffoldBackgroundColor: const Color(0xFF0A0A1A),
-        fontFamily: 'Roboto',
-        colorScheme: const ColorScheme.dark(
-          primary: Color(0xFF7B61FF),
-          secondary: Color(0xFF3B82F6),
-        ),
+        colorScheme: seedScheme,
+        scaffoldBackgroundColor: const Color(0xFF0B0B1A),
       ),
-      home: const HomePage(),
+      builder: (context, child) {
+        return Directionality(
+          textDirection: _isArabic ? TextDirection.rtl : TextDirection.ltr,
+          child: child ?? const SizedBox.shrink(),
+        );
+      },
+      home: const SplashScreen(),
     );
   }
 }
 
 // ---------------------------------------------------------------------------
-// Ads placeholders — wire up a real ad SDK here later.
+// Shared animated dark gradient background
 // ---------------------------------------------------------------------------
 
-void showInterstitialAdPlaceholder() {
-  // TODO: Show interstitial ad here (e.g. before navigating to results).
-}
-
-void showRewardedAdPlaceholder() {
-  // TODO: Show rewarded ad here (e.g. to unlock extra insights).
-}
-
-void showBannerAdPlaceholder() {
-  // TODO: Show banner ad here (e.g. bottom of home/result page).
-}
-
-// ---------------------------------------------------------------------------
-// Shared background
-// ---------------------------------------------------------------------------
-
-class AppBackground extends StatelessWidget {
+class _AnimatedBackground extends StatefulWidget {
   final Widget child;
-  const AppBackground({super.key, required this.child});
+  const _AnimatedBackground({required this.child});
 
   @override
-  Widget build(BuildContext context) {
-    return Container(
-      decoration: const BoxDecoration(
-        gradient: LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [
-            Color(0xFF0A0A1A),
-            Color(0xFF16123B),
-            Color(0xFF1B1440),
-          ],
-        ),
-      ),
-      child: child,
-    );
-  }
+  State<_AnimatedBackground> createState() => _AnimatedBackgroundState();
 }
 
-class GlassCard extends StatelessWidget {
-  final Widget child;
-  final EdgeInsetsGeometry padding;
-  final double borderRadius;
-
-  const GlassCard({
-    super.key,
-    required this.child,
-    this.padding = const EdgeInsets.all(16),
-    this.borderRadius = 24,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: padding,
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(borderRadius),
-        gradient: LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [
-            Colors.white.withValues(alpha: 0.08),
-            Colors.white.withValues(alpha: 0.03),
-          ],
-        ),
-        border: Border.all(color: Colors.white.withValues(alpha: 0.12)),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.25),
-            blurRadius: 20,
-            offset: const Offset(0, 10),
-          ),
-        ],
-      ),
-      child: child,
-    );
-  }
-}
-
-// ---------------------------------------------------------------------------
-// Home Page
-// ---------------------------------------------------------------------------
-
-class HomePage extends StatelessWidget {
-  const HomePage({super.key});
-
-  Future<void> _pickImage(BuildContext context) async {
-    final ImagePicker picker = ImagePicker();
-    // Gallery only. The picked file is only kept in memory/state for preview
-    // and is never saved, uploaded, hashed, or converted to bytes.
-    final XFile? picked = await picker.pickImage(source: ImageSource.gallery);
-    if (picked == null) return;
-    if (!context.mounted) return;
-    Navigator.push(
-      context,
-      MaterialPageRoute(
-        builder: (_) => ScanningPage(imagePath: picked.path),
-      ),
-    );
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return AppBackground(
-      child: SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 24),
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Container(
-                width: 120,
-                height: 120,
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  gradient: const LinearGradient(
-                    colors: [Color(0xFF7B61FF), Color(0xFF3B82F6)],
-                  ),
-                  boxShadow: [
-                    BoxShadow(
-                      color: const Color(0xFF7B61FF).withValues(alpha: 0.5),
-                      blurRadius: 40,
-                      spreadRadius: 4,
-                    ),
-                  ],
-                ),
-                child: const Icon(
-                  Icons.face_retouching_natural,
-                  size: 64,
-                  color: Colors.white,
-                ),
-              ),
-              const SizedBox(height: 28),
-              const Text(
-                'Face Insight AI',
-                style: TextStyle(
-                  fontSize: 30,
-                  fontWeight: FontWeight.bold,
-                  color: Colors.white,
-                  letterSpacing: 0.5,
-                ),
-              ),
-              const SizedBox(height: 10),
-              Text(
-                'Discover what AI sees in your face',
-                textAlign: TextAlign.center,
-                style: TextStyle(
-                  fontSize: 15,
-                  color: Colors.white.withValues(alpha: 0.7),
-                ),
-              ),
-              const SizedBox(height: 48),
-              SizedBox(
-                width: double.infinity,
-                height: 58,
-                child: ElevatedButton(
-                  onPressed: () => _pickImage(context),
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: Colors.transparent,
-                    shadowColor: Colors.transparent,
-                    padding: EdgeInsets.zero,
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(18),
-                    ),
-                  ).copyWith(
-                    backgroundColor: WidgetStateProperty.all(Colors.transparent),
-                  ),
-                  child: Ink(
-                    decoration: BoxDecoration(
-                      borderRadius: BorderRadius.circular(18),
-                      gradient: const LinearGradient(
-                        colors: [Color(0xFF7B61FF), Color(0xFF3B82F6)],
-                      ),
-                    ),
-                    child: Container(
-                      alignment: Alignment.center,
-                      child: const Row(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          Icon(Icons.upload_rounded, color: Colors.white),
-                          SizedBox(width: 10),
-                          Text(
-                            'Upload Photo',
-                            style: TextStyle(
-                              color: Colors.white,
-                              fontSize: 17,
-                              fontWeight: FontWeight.w600,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-              const SizedBox(height: 32),
-              GlassCard(
-                child: Column(
-                  children: [
-                    Row(
-                      children: [
-                        Icon(Icons.info_outline,
-                            color: Colors.white.withValues(alpha: 0.7), size: 18),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: Text(
-                            'For entertainment purposes only.',
-                            style: TextStyle(
-                              color: Colors.white.withValues(alpha: 0.8),
-                              fontSize: 13,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 10),
-                    Row(
-                      children: [
-                        Icon(Icons.lock_outline,
-                            color: Colors.white.withValues(alpha: 0.7), size: 18),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: Text(
-                            'Your photo is not saved or uploaded.',
-                            style: TextStyle(
-                              color: Colors.white.withValues(alpha: 0.8),
-                              fontSize: 13,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 24),
-              // Placeholder for a banner ad at the bottom of the home page.
-              const SizedBox.shrink(),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-// ---------------------------------------------------------------------------
-// Scanning Page — purely visual fake "AI" scan. No real processing happens.
-// ---------------------------------------------------------------------------
-
-class ScanningPage extends StatefulWidget {
-  final String imagePath;
-  const ScanningPage({super.key, required this.imagePath});
-
-  @override
-  State<ScanningPage> createState() => _ScanningPageState();
-}
-
-class _ScanningPageState extends State<ScanningPage>
+class _AnimatedBackgroundState extends State<_AnimatedBackground>
     with SingleTickerProviderStateMixin {
-  static const List<String> _steps = [
-    'Initializing AI Engine...',
-    'Loading Face Scanner...',
-    'Detecting Image...',
-    'Preparing Random Insights...',
-    'Generating Entertainment Results...',
-    'Finalizing Report...',
-  ];
-
   late final AnimationController _controller;
-  late final Animation<double> _progress;
-  Timer? _stepTimer;
-  int _stepIndex = 0;
-  late final int _totalDurationMs;
 
   @override
   void initState() {
     super.initState();
+    _controller = AnimationController(vsync: this, duration: const Duration(seconds: 6))
+      ..repeat(reverse: true);
+  }
 
-    final rand = Random();
-    // Random total scan duration between 5 and 8 seconds.
-    _totalDurationMs = 5000 + rand.nextInt(3001);
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
 
-    _controller = AnimationController(
-      vsync: this,
-      duration: Duration(milliseconds: _totalDurationMs),
-    );
-    _progress = Tween<double>(begin: 0, end: 1).animate(
-      CurvedAnimation(parent: _controller, curve: Curves.easeInOut),
-    );
-
-    final stepInterval = _totalDurationMs / _steps.length;
-    _stepTimer = Timer.periodic(Duration(milliseconds: stepInterval.round()), (t) {
-      setState(() {
-        if (_stepIndex < _steps.length - 1) {
-          _stepIndex++;
-        } else {
-          t.cancel();
-        }
-      });
-    });
-
-    _controller.forward();
-    _controller.addStatusListener((status) {
-      if (status == AnimationStatus.completed) {
-        showInterstitialAdPlaceholder();
-        Navigator.pushReplacement(
-          context,
-          MaterialPageRoute(
-            builder: (_) => ResultPage(imagePath: widget.imagePath),
+  Widget _glow(double size, Color color) {
+    return IgnorePointer(
+      child: Container(
+        width: size,
+        height: size,
+        decoration: BoxDecoration(
+          shape: BoxShape.circle,
+          gradient: RadialGradient(
+            colors: [color.withOpacity(0.35), color.withOpacity(0)],
           ),
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedBuilder(
+      animation: _controller,
+      builder: (context, child) {
+        final t = _controller.value;
+        return Stack(
+          fit: StackFit.expand,
+          children: [
+            Container(
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment(-1 + t * 0.5, -1 + t * 0.3),
+                  end: Alignment(1 - t * 0.3, 1 - t * 0.5),
+                  colors: const [
+                    Color(0xFF0B0B1A),
+                    Color(0xFF1B1140),
+                    Color(0xFF261653),
+                  ],
+                ),
+              ),
+            ),
+            Positioned(top: -60, left: -60 + t * 30, child: _glow(220, const Color(0xFF6C5CE7))),
+            Positioned(bottom: -80, right: -60 - t * 30, child: _glow(260, const Color(0xFF00CEC9))),
+            widget.child,
+          ],
         );
-      }
+      },
+    );
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Glassmorphism card
+// ---------------------------------------------------------------------------
+
+class _GlassCard extends StatelessWidget {
+  final Widget child;
+  final EdgeInsetsGeometry padding;
+  const _GlassCard({required this.child, this.padding = const EdgeInsets.all(16)});
+
+  @override
+  Widget build(BuildContext context) {
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(22),
+      child: BackdropFilter(
+        filter: ImageFilter.blur(sigmaX: 14, sigmaY: 14),
+        child: Container(
+          padding: padding,
+          decoration: BoxDecoration(
+            color: Colors.white.withOpacity(0.08),
+            borderRadius: BorderRadius.circular(22),
+            border: Border.all(color: Colors.white.withOpacity(0.15)),
+          ),
+          child: child,
+        ),
+      ),
+    );
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Splash screen
+// ---------------------------------------------------------------------------
+
+class SplashScreen extends StatefulWidget {
+  const SplashScreen({super.key});
+
+  @override
+  State<SplashScreen> createState() => _SplashScreenState();
+}
+
+class _SplashScreenState extends State<SplashScreen> with SingleTickerProviderStateMixin {
+  late final AnimationController _controller;
+  late final Animation<double> _fade;
+  late final Animation<double> _scale;
+  Timer? _timer;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = AnimationController(vsync: this, duration: const Duration(milliseconds: 1200));
+    _fade = CurvedAnimation(parent: _controller, curve: Curves.easeIn);
+    _scale = Tween<double>(begin: 0.7, end: 1.0)
+        .animate(CurvedAnimation(parent: _controller, curve: Curves.easeOutBack));
+    _controller.forward();
+
+    _timer = Timer(const Duration(milliseconds: 2500), () {
+      if (!mounted) return;
+      Navigator.of(context).pushReplacement(
+        PageRouteBuilder(
+          pageBuilder: (_, __, ___) => const HomeScreen(),
+          transitionsBuilder: (_, anim, __, child) => FadeTransition(opacity: anim, child: child),
+          transitionDuration: const Duration(milliseconds: 500),
+        ),
+      );
     });
   }
 
   @override
   void dispose() {
-    _stepTimer?.cancel();
+    _timer?.cancel();
     _controller.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
-    return AppBackground(
-      child: SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 32),
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              ClipOval(
-                child: SizedBox(
-                  width: 160,
-                  height: 160,
-                  child: Stack(
-                    fit: StackFit.expand,
-                    children: [
-                      Image.file(File(widget.imagePath), fit: BoxFit.cover),
-                      AnimatedBuilder(
-                        animation: _controller,
-                        builder: (context, _) {
-                          return CustomPaint(
-                            painter: _ScanLinePainter(progress: _progress.value),
-                          );
-                        },
+    return Scaffold(
+      body: _AnimatedBackground(
+        child: Center(
+          child: FadeTransition(
+            opacity: _fade,
+            child: ScaleTransition(
+              scale: _scale,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Container(
+                    width: 140,
+                    height: 140,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      gradient: const LinearGradient(
+                        colors: [Color(0xFF6C5CE7), Color(0xFF00CEC9)],
                       ),
-                    ],
-                  ),
-                ),
-              ),
-              const SizedBox(height: 36),
-              AnimatedBuilder(
-                animation: _progress,
-                builder: (context, _) {
-                  return Column(
-                    children: [
-                      ClipRRect(
-                        borderRadius: BorderRadius.circular(12),
-                        child: LinearProgressIndicator(
-                          value: _progress.value,
-                          minHeight: 10,
-                          backgroundColor: Colors.white.withValues(alpha: 0.08),
-                          valueColor: const AlwaysStoppedAnimation(Color(0xFF7B61FF)),
+                      boxShadow: [
+                        BoxShadow(
+                          color: const Color(0xFF6C5CE7).withOpacity(0.6),
+                          blurRadius: 40,
+                          spreadRadius: 10,
                         ),
-                      ),
-                      const SizedBox(height: 14),
-                      Text(
-                        '${(_progress.value * 100).toInt()}%',
-                        style: const TextStyle(
-                          color: Colors.white,
-                          fontSize: 24,
-                          fontWeight: FontWeight.bold,
-                        ),
-                      ),
-                    ],
-                  );
-                },
-              ),
-              const SizedBox(height: 24),
-              AnimatedSwitcher(
-                duration: const Duration(milliseconds: 300),
-                child: Text(
-                  _steps[_stepIndex],
-                  key: ValueKey(_stepIndex),
-                  style: TextStyle(
-                    color: Colors.white.withValues(alpha: 0.8),
-                    fontSize: 15,
+                      ],
+                    ),
+                    child: const Center(child: Text('🐾', style: TextStyle(fontSize: 64))),
                   ),
-                ),
+                  const SizedBox(height: 24),
+                  Text(
+                    tr('appName'),
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(fontSize: 24, fontWeight: FontWeight.bold, color: Colors.white),
+                  ),
+                  const SizedBox(height: 8),
+                  Text(
+                    tr('poweredByAi'),
+                    style: TextStyle(fontSize: 14, color: Colors.white.withOpacity(0.7)),
+                  ),
+                ],
               ),
-              const SizedBox(height: 40),
-              Text(
-                'This scan is fake and only visual.',
-                style: TextStyle(
-                  color: Colors.white.withValues(alpha: 0.35),
-                  fontSize: 11,
-                ),
-              ),
-            ],
+            ),
           ),
         ),
       ),
@@ -444,402 +645,495 @@ class _ScanningPageState extends State<ScanningPage>
   }
 }
 
-class _ScanLinePainter extends CustomPainter {
-  final double progress;
-  _ScanLinePainter({required this.progress});
+// ---------------------------------------------------------------------------
+// Home screen
+// ---------------------------------------------------------------------------
+
+class HomeScreen extends StatefulWidget {
+  const HomeScreen({super.key});
 
   @override
-  void paint(Canvas canvas, Size size) {
-    final y = size.height * ((progress * 2) % 1.0);
-    final paint = Paint()
-      ..shader = LinearGradient(
-        colors: [
-          Colors.cyanAccent.withValues(alpha: 0.0),
-          Colors.cyanAccent.withValues(alpha: 0.8),
-          Colors.cyanAccent.withValues(alpha: 0.0),
-        ],
-      ).createShader(Rect.fromLTWH(0, y - 10, size.width, 20));
-    canvas.drawRect(Rect.fromLTWH(0, y - 10, size.width, 20), paint);
+  State<HomeScreen> createState() => _HomeScreenState();
+}
 
-    final overlay = Paint()..color = Colors.black.withValues(alpha: 0.15);
-    canvas.drawRect(Offset.zero & size, overlay);
+class _HomeScreenState extends State<HomeScreen> {
+  bool _picking = false;
+
+  @override
+  void initState() {
+    super.initState();
+    showBannerAd();
   }
 
-  @override
-  bool shouldRepaint(covariant _ScanLinePainter oldDelegate) =>
-      oldDelegate.progress != progress;
-}
+  Future<void> _pickImage() async {
+    if (_picking) return;
+    setState(() => _picking = true);
+    try {
+      final picker = ImagePicker();
+      final XFile? file = await picker.pickImage(source: ImageSource.gallery, imageQuality: 85);
+      if (file == null || !mounted) return;
+      Navigator.of(context).push(
+        MaterialPageRoute(builder: (_) => ScanScreen(imageFile: File(file.path))),
+      );
+    } finally {
+      if (mounted) setState(() => _picking = false);
+    }
+  }
 
-// ---------------------------------------------------------------------------
-// Result Page
-// ---------------------------------------------------------------------------
-
-class ResultItem {
-  final String title;
-  final String value;
-  final IconData icon;
-  ResultItem(this.title, this.value, this.icon);
-}
-
-class ResultPage extends StatelessWidget {
-  final String imagePath;
-  const ResultPage({super.key, required this.imagePath});
-
-  List<ResultItem> _generateResults() {
-    final rand = Random();
-
-    String pick(List<String> options) => options[rand.nextInt(options.length)];
-    String percent() => '${rand.nextInt(101)}%';
-    String score10() => '${rand.nextInt(11)}/10';
-
-    const countries = [
-      'United States', 'Brazil', 'Italy', 'Japan', 'Egypt', 'France',
-      'Spain', 'South Korea', 'India', 'Germany', 'Mexico', 'Turkey'
-    ];
-    const cities = [
-      'Paris', 'Tokyo', 'New York', 'Cairo', 'Rome', 'Barcelona',
-      'Seoul', 'Rio de Janeiro', 'Dubai', 'London'
-    ];
-    const personalities = [
-      'The Visionary', 'The Charmer', 'The Analyst', 'The Explorer',
-      'The Guardian', 'The Rebel', 'The Diplomat', 'The Dreamer'
-    ];
-    const careers = [
-      'Astronaut', 'Chef', 'Film Director', 'Software Architect',
-      'Musician', 'Entrepreneur', 'Diplomat', 'Photographer', 'Pilot'
-    ];
-    const jobs = [
-      'Creative Director', 'Product Manager', 'Surgeon', 'Detective',
-      'Architect', 'Scientist', 'Game Designer'
-    ];
-    const businesses = [
-      'Coffee Brand', 'Tech Startup', 'Fashion Label', 'Travel Agency',
-      'Fitness App', 'Restaurant Chain'
-    ];
-    const spiritAnimals = [
-      'Wolf', 'Eagle', 'Lion', 'Dolphin', 'Fox', 'Owl', 'Tiger', 'Bear'
-    ];
-    const seasons = ['Spring', 'Summer', 'Autumn', 'Winter'];
-    const colors = [
-      'Purple', 'Blue', 'Gold', 'Emerald Green', 'Crimson Red', 'Silver'
-    ];
-    const cars = [
-      'Tesla Model S', 'Porsche 911', 'Range Rover', 'Ford Mustang',
-      'BMW M4', 'Jeep Wrangler'
-    ];
-    const vacations = [
-      'Maldives Beach Escape', 'Swiss Alps Adventure', 'Tokyo City Lights',
-      'Safari in Kenya', 'Greek Island Hopping'
-    ];
-    const emojis = ['🔥', '😎', '🌟', '🚀', '👑', '🎯', '💎', '🍀'];
-    const quotes = [
-      '"Great things take time."',
-      '"Your energy is contagious."',
-      '"The best is yet to come."',
-      '"Trust the process."',
-      '"You attract what you radiate."',
-    ];
-    const advice = [
-      'Take a walk outside today.',
-      'Say yes to a new opportunity.',
-      'Reconnect with an old friend.',
-      'Try something creative today.',
-      'Rest more this week.',
-    ];
-    const predictions = [
-      'Big changes are coming soon.',
-      'A new opportunity will surprise you.',
-      'You will meet someone important.',
-      'A goal will finally come true.',
-      'Unexpected good news is near.',
-    ];
-    const heroMatches = [
-      'Iron Man', 'Wonder Woman', 'Batman', 'Spider-Man', 'Black Panther'
-    ];
-    const historicalFigures = [
-      'Leonardo da Vinci', 'Cleopatra', 'Albert Einstein', 'Napoleon',
-      'Marie Curie'
-    ];
-    const animals = ['Lion', 'Panda', 'Falcon', 'Dolphin', 'Cheetah', 'Wolf'];
-    const days = [
-      'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'
-    ];
-    const months = [
-      'January', 'February', 'March', 'April', 'May', 'June', 'July',
-      'August', 'September', 'October', 'November', 'December'
-    ];
-    const musicTastes = ['Pop', 'Rock', 'Jazz', 'Hip-Hop', 'Classical', 'Electronic'];
-    const superpowers = ['Telepathy', 'Invisibility', 'Super Speed', 'Time Travel', 'Flight'];
-
-    final results = <ResultItem>[
-      ResultItem('Estimated Age', '${18 + rand.nextInt(40)} years', Icons.cake_outlined),
-      ResultItem('Mental Age', '${16 + rand.nextInt(45)} years', Icons.psychology_alt_outlined),
-      ResultItem('Most Likely Country', pick(countries), Icons.public),
-      ResultItem('Most Likely City', pick(cities), Icons.location_city),
-      ResultItem('Personality Type', pick(personalities), Icons.emoji_people),
-      ResultItem('Dream Career', pick(careers), Icons.rocket_launch_outlined),
-      ResultItem('Perfect Job', pick(jobs), Icons.work_outline),
-      ResultItem('Future Business', pick(businesses), Icons.storefront_outlined),
-      ResultItem('Confidence', percent(), Icons.shield_outlined),
-      ResultItem('Charisma', percent(), Icons.auto_awesome),
-      ResultItem('Intelligence', percent(), Icons.lightbulb_outline),
-      ResultItem('Creativity', percent(), Icons.palette_outlined),
-      ResultItem('Humor', percent(), Icons.mood),
-      ResultItem('Kindness', percent(), Icons.volunteer_activism_outlined),
-      ResultItem('Leadership', percent(), Icons.groups_outlined),
-      ResultItem('Ambition', percent(), Icons.trending_up),
-      ResultItem('Luck', percent(), Icons.casino_outlined),
-      ResultItem('Happiness', percent(), Icons.sentiment_very_satisfied),
-      ResultItem('Stress Level', percent(), Icons.sentiment_dissatisfied_outlined),
-      ResultItem('Social Skills', percent(), Icons.diversity_3),
-      ResultItem('Communication', percent(), Icons.record_voice_over_outlined),
-      ResultItem('Romantic Level', percent(), Icons.favorite_border),
-      ResultItem('Adventure Level', percent(), Icons.terrain),
-      ResultItem('Bravery', percent(), Icons.local_fire_department_outlined),
-      ResultItem('Curiosity', percent(), Icons.search),
-      ResultItem('Decision Making', percent(), Icons.rule),
-      ResultItem('Future Success', percent(), Icons.emoji_events_outlined),
-      ResultItem('Millionaire Chance', percent(), Icons.attach_money),
-      ResultItem('Entrepreneur Potential', percent(), Icons.business_center_outlined),
-      ResultItem('Celebrity Potential', percent(), Icons.star_border),
-      ResultItem('Fame Level', percent(), Icons.campaign_outlined),
-      ResultItem('Coffee Addiction', percent(), Icons.coffee_outlined),
-      ResultItem('Gaming Level', percent(), Icons.sports_esports_outlined),
-      ResultItem('Music Taste', pick(musicTastes), Icons.music_note_outlined),
-      ResultItem('Fitness Score', score10(), Icons.fitness_center),
-      ResultItem('Sleep Quality', score10(), Icons.bedtime_outlined),
-      ResultItem('Motivation', percent(), Icons.bolt_outlined),
-      ResultItem('Hidden Talent', pick(careers), Icons.auto_fix_high),
-      ResultItem('Spirit Animal', pick(spiritAnimals), Icons.pets_outlined),
-      ResultItem('Favorite Season', pick(seasons), Icons.wb_sunny_outlined),
-      ResultItem('Favorite Color', pick(colors), Icons.color_lens_outlined),
-      ResultItem('Favorite Car', pick(cars), Icons.directions_car_outlined),
-      ResultItem('Perfect Vacation', pick(vacations), Icons.beach_access_outlined),
-      ResultItem('Estimated IQ', '${85 + rand.nextInt(60)}', Icons.psychology_outlined),
-      ResultItem('Estimated EQ', '${85 + rand.nextInt(60)}', Icons.self_improvement),
-      ResultItem('Relationship Score', score10(), Icons.favorite),
-      ResultItem('Friendship Score', score10(), Icons.people_outline),
-      ResultItem('Trust Level', percent(), Icons.handshake_outlined),
-      ResultItem('Mystery Level', percent(), Icons.help_outline),
-      ResultItem('Calmness', percent(), Icons.spa_outlined),
-      ResultItem('Luxury Taste', percent(), Icons.diamond_outlined),
-      ResultItem('Risk Taking', percent(), Icons.warning_amber_outlined),
-      ResultItem('Optimism', percent(), Icons.wb_incandescent_outlined),
-      ResultItem('Memory Score', score10(), Icons.memory),
-      ResultItem('Brain Speed', score10(), Icons.speed),
-      ResultItem('Wisdom', score10(), Icons.school_outlined),
-      ResultItem('Business Mindset', percent(), Icons.insights),
-      ResultItem('Technology Interest', percent(), Icons.devices_outlined),
-      ResultItem('Art Interest', percent(), Icons.brush_outlined),
-      ResultItem('Sports Interest', percent(), Icons.sports_soccer_outlined),
-      ResultItem('Language Talent', score10(), Icons.translate_outlined),
-      ResultItem('Problem Solving', score10(), Icons.extension_outlined),
-      ResultItem('Negotiation Skill', score10(), Icons.gavel_outlined),
-      ResultItem('Lucky Number', '${1 + rand.nextInt(99)}', Icons.tag),
-      ResultItem('Lucky Day', pick(days), Icons.calendar_today_outlined),
-      ResultItem('Lucky Month', pick(months), Icons.calendar_month_outlined),
-      ResultItem('Lucky Color', pick(colors), Icons.format_paint_outlined),
-      ResultItem('Lucky Emoji', pick(emojis), Icons.emoji_emotions_outlined),
-      ResultItem('Success Quote', pick(quotes), Icons.format_quote),
-      ResultItem('Daily Advice', pick(advice), Icons.tips_and_updates_outlined),
-      ResultItem('Life Prediction', pick(predictions), Icons.auto_graph),
-      ResultItem('Career Prediction', pick(predictions), Icons.timeline),
-      ResultItem('Secret Power', pick(superpowers), Icons.flash_on_outlined),
-      ResultItem('Aura Color', pick(colors), Icons.blur_circular),
-      ResultItem('Superpower', pick(superpowers), Icons.bolt),
-      ResultItem('Animal Match', pick(animals), Icons.cruelty_free_outlined),
-      ResultItem('Historical Character Match', pick(historicalFigures), Icons.account_balance_outlined),
-      ResultItem('Movie Character Match', pick(heroMatches), Icons.movie_outlined),
-      ResultItem('Hero Score', score10(), Icons.shield),
-      ResultItem('Villain Score', score10(), Icons.dangerous_outlined),
-      ResultItem('Legend Score', score10(), Icons.military_tech_outlined),
-    ];
-
-    return results;
+  Widget _privacyRow(IconData icon, String text) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 4),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(icon, size: 18, color: Colors.white.withOpacity(0.75)),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text(text, style: TextStyle(color: Colors.white.withOpacity(0.85), fontSize: 13)),
+          ),
+        ],
+      ),
+    );
   }
 
   @override
   Widget build(BuildContext context) {
-    final results = _generateResults();
-
-    return AppBackground(
-      child: SafeArea(
-        child: Column(
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(20, 12, 20, 8),
-              child: Row(
-                children: [
-                  IconButton(
-                    onPressed: () => Navigator.popUntil(
-                      context,
-                      (route) => route.isFirst,
-                    ),
-                    icon: const Icon(Icons.arrow_back_ios_new, color: Colors.white),
-                  ),
-                  const SizedBox(width: 4),
-                  const Expanded(
-                    child: Text(
-                      'Your AI Report',
-                      style: TextStyle(
-                        color: Colors.white,
-                        fontSize: 20,
-                        fontWeight: FontWeight.bold,
+    return Scaffold(
+      body: _AnimatedBackground(
+        child: SafeArea(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 32),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                const SizedBox(height: 12),
+                Center(
+                  child: Container(
+                    width: 96,
+                    height: 96,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      gradient: const LinearGradient(
+                        colors: [Color(0xFF6C5CE7), Color(0xFF00CEC9)],
                       ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 20),
-              child: GlassCard(
-                borderRadius: 20,
-                child: Row(
-                  children: [
-                    ClipRRect(
-                      borderRadius: BorderRadius.circular(14),
-                      child: Image.file(
-                        File(imagePath),
-                        width: 64,
-                        height: 64,
-                        fit: BoxFit.cover,
-                      ),
-                    ),
-                    const SizedBox(width: 14),
-                    const Expanded(
-                      child: Text(
-                        'Analysis complete! Here is what our AI '
-                        'imagined about you — just for fun.',
-                        style: TextStyle(color: Colors.white70, fontSize: 13),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-            const SizedBox(height: 12),
-            Expanded(
-              child: ListView.builder(
-                padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
-                itemCount: results.length,
-                itemBuilder: (context, index) {
-                  final item = results[index];
-                  return TweenAnimationBuilder<double>(
-                    tween: Tween(begin: 0, end: 1),
-                    duration: Duration(milliseconds: 250 + (index % 10) * 40),
-                    curve: Curves.easeOut,
-                    builder: (context, value, child) {
-                      return Opacity(
-                        opacity: value,
-                        child: Transform.translate(
-                          offset: Offset(0, (1 - value) * 16),
-                          child: child,
+                      boxShadow: [
+                        BoxShadow(
+                          color: const Color(0xFF6C5CE7).withOpacity(0.5),
+                          blurRadius: 30,
+                          spreadRadius: 6,
                         ),
-                      );
-                    },
-                    child: Padding(
-                      padding: const EdgeInsets.only(bottom: 12),
-                      child: GlassCard(
-                        borderRadius: 16,
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 16, vertical: 14),
-                        child: Row(
-                          children: [
-                            Container(
-                              padding: const EdgeInsets.all(10),
+                      ],
+                    ),
+                    child: const Center(child: Text('🐾', style: TextStyle(fontSize: 42))),
+                  ),
+                ),
+                const SizedBox(height: 20),
+                Text(
+                  tr('appName'),
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(fontSize: 22, fontWeight: FontWeight.bold, color: Colors.white),
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  tr('homeSubtitle'),
+                  textAlign: TextAlign.center,
+                  style: TextStyle(fontSize: 14, color: Colors.white.withOpacity(0.7)),
+                ),
+                const SizedBox(height: 32),
+                _GlassCard(
+                  child: Column(
+                    children: [
+                      Icon(Icons.pets, size: 40, color: Colors.white.withOpacity(0.9)),
+                      const SizedBox(height: 14),
+                      ElevatedButton.icon(
+                        onPressed: _picking ? null : _pickImage,
+                        icon: _picking
+                            ? const SizedBox(
+                                width: 18,
+                                height: 18,
+                                child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                              )
+                            : const Icon(Icons.photo_library),
+                        label: Text(tr('uploadPhoto')),
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: const Color(0xFF6C5CE7),
+                          foregroundColor: Colors.white,
+                          padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 16),
+                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 20),
+                _GlassCard(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          const Icon(Icons.shield, color: Color(0xFF00CEC9)),
+                          const SizedBox(width: 8),
+                          Text(
+                            tr('privacyTitle'),
+                            style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 16),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 10),
+                      _privacyRow(Icons.lock, tr('privacy1')),
+                      _privacyRow(Icons.cloud_off, tr('privacy2')),
+                      _privacyRow(Icons.emoji_emotions, tr('privacy3')),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Fake AI scan screen
+// ---------------------------------------------------------------------------
+
+class ScanScreen extends StatefulWidget {
+  final File imageFile;
+  const ScanScreen({super.key, required this.imageFile});
+
+  @override
+  State<ScanScreen> createState() => _ScanScreenState();
+}
+
+class _ScanScreenState extends State<ScanScreen> with SingleTickerProviderStateMixin {
+  late final AnimationController _controller;
+  final List<String> _stepKeys = const [
+    'scanStep1',
+    'scanStep2',
+    'scanStep3',
+    'scanStep4',
+    'scanStep5',
+    'scanStep6',
+  ];
+  bool _finished = false;
+
+  @override
+  void initState() {
+    super.initState();
+    final rnd = Random();
+    final durationMs = 6000 + rnd.nextInt(2001); // 6.0s - 8.0s
+    _controller = AnimationController(vsync: this, duration: Duration(milliseconds: durationMs));
+    _controller.addStatusListener((status) {
+      if (status == AnimationStatus.completed && !_finished) {
+        _finished = true;
+        _finishScan();
+      }
+    });
+    _controller.forward();
+  }
+
+  void _finishScan() {
+    final result = generateScanResult();
+    showInterstitialAd();
+    if (!mounted) return;
+    Navigator.of(context).pushReplacement(
+      MaterialPageRoute(builder: (_) => ResultsScreen(imageFile: widget.imageFile, result: result)),
+    );
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      body: _AnimatedBackground(
+        child: SafeArea(
+          child: Center(
+            child: Padding(
+              padding: const EdgeInsets.all(24),
+              child: AnimatedBuilder(
+                animation: _controller,
+                builder: (context, _) {
+                  final v = _controller.value;
+                  final stepIndex = _clampInt((v * _stepKeys.length).floor(), 0, _stepKeys.length - 1);
+                  return Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Stack(
+                        alignment: Alignment.center,
+                        children: [
+                          SizedBox(
+                            width: 220,
+                            height: 220,
+                            child: CircularProgressIndicator(
+                              value: v,
+                              strokeWidth: 6,
+                              backgroundColor: Colors.white.withOpacity(0.1),
+                              valueColor: const AlwaysStoppedAnimation(Color(0xFF00CEC9)),
+                            ),
+                          ),
+                          Transform.rotate(
+                            angle: v * 2 * pi,
+                            child: Container(
+                              width: 180,
+                              height: 180,
                               decoration: BoxDecoration(
                                 shape: BoxShape.circle,
-                                gradient: const LinearGradient(
-                                  colors: [Color(0xFF7B61FF), Color(0xFF3B82F6)],
-                                ),
+                                border: Border.all(color: const Color(0xFF6C5CE7).withOpacity(0.5), width: 2),
                               ),
-                              child: Icon(item.icon, color: Colors.white, size: 18),
-                            ),
-                            const SizedBox(width: 14),
-                            Expanded(
-                              child: Text(
-                                item.title,
-                                style: const TextStyle(
-                                  color: Colors.white,
-                                  fontSize: 14,
-                                  fontWeight: FontWeight.w500,
+                              child: Align(
+                                alignment: Alignment.topCenter,
+                                child: Container(
+                                  width: 8,
+                                  height: 8,
+                                  decoration: const BoxDecoration(shape: BoxShape.circle, color: Color(0xFF6C5CE7)),
                                 ),
                               ),
                             ),
-                            Container(
-                              padding: const EdgeInsets.symmetric(
-                                  horizontal: 12, vertical: 6),
-                              decoration: BoxDecoration(
-                                borderRadius: BorderRadius.circular(12),
-                                color: Colors.white.withValues(alpha: 0.08),
-                                border: Border.all(
-                                  color: Colors.white.withValues(alpha: 0.15),
-                                ),
-                              ),
-                              child: Text(
-                                item.value,
-                                textAlign: TextAlign.end,
-                                style: const TextStyle(
-                                  color: Colors.white,
-                                  fontSize: 13,
-                                  fontWeight: FontWeight.w600,
-                                ),
-                              ),
+                          ),
+                          ClipOval(
+                            child: SizedBox(
+                              width: 150,
+                              height: 150,
+                              child: Image.file(widget.imageFile, fit: BoxFit.cover),
                             ),
-                          ],
-                        ),
+                          ),
+                        ],
                       ),
-                    ),
+                      const SizedBox(height: 28),
+                      Text(
+                        '${(v * 100).toInt()}%',
+                        style: const TextStyle(color: Colors.white, fontSize: 24, fontWeight: FontWeight.bold),
+                      ),
+                      const SizedBox(height: 10),
+                      Text(
+                        tr(_stepKeys[stepIndex]),
+                        style: TextStyle(color: Colors.white.withOpacity(0.8), fontSize: 15),
+                        textAlign: TextAlign.center,
+                      ),
+                    ],
                   );
                 },
               ),
             ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
-              child: SizedBox(
-                width: double.infinity,
-                height: 54,
-                child: ElevatedButton(
-                  onPressed: () {
-                    showRewardedAdPlaceholder();
-                    Navigator.popUntil(context, (route) => route.isFirst);
-                  },
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: Colors.transparent,
-                    shadowColor: Colors.transparent,
-                    padding: EdgeInsets.zero,
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(16),
-                    ),
-                  ).copyWith(
-                    backgroundColor: WidgetStateProperty.all(Colors.transparent),
-                  ),
-                  child: Ink(
-                    decoration: BoxDecoration(
-                      borderRadius: BorderRadius.circular(16),
-                      gradient: const LinearGradient(
-                        colors: [Color(0xFF7B61FF), Color(0xFF3B82F6)],
-                      ),
-                    ),
-                    child: Container(
-                      alignment: Alignment.center,
-                      child: const Text(
-                        'Scan Again',
-                        style: TextStyle(
-                          color: Colors.white,
-                          fontSize: 16,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                    ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Results screen
+// ---------------------------------------------------------------------------
+
+class _AnimatedPercentText extends StatelessWidget {
+  final int target;
+  const _AnimatedPercentText({required this.target});
+
+  @override
+  Widget build(BuildContext context) {
+    return TweenAnimationBuilder<int>(
+      tween: IntTween(begin: 0, end: target),
+      duration: const Duration(milliseconds: 1200),
+      curve: Curves.easeOutCubic,
+      builder: (context, value, child) {
+        return Text(
+          '${tr('matchLabel')}: $value%',
+          style: const TextStyle(color: Color(0xFF00CEC9), fontSize: 16, fontWeight: FontWeight.bold),
+        );
+      },
+    );
+  }
+}
+
+class _MetricCard extends StatelessWidget {
+  final _MetricResult result;
+  const _MetricCard({required this.result});
+
+  Widget _percentContent(String name) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            Expanded(
+              child: Text(name, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w600, fontSize: 14)),
+            ),
+            TweenAnimationBuilder<int>(
+              tween: IntTween(begin: 0, end: result.percent ?? 0),
+              duration: const Duration(milliseconds: 1000),
+              builder: (context, value, child) {
+                return Text('$value%', style: const TextStyle(color: Color(0xFF00CEC9), fontWeight: FontWeight.bold));
+              },
+            ),
+          ],
+        ),
+        const SizedBox(height: 8),
+        TweenAnimationBuilder<double>(
+          tween: Tween<double>(begin: 0, end: (result.percent ?? 0) / 100),
+          duration: const Duration(milliseconds: 1000),
+          builder: (context, value, child) {
+            return ClipRRect(
+              borderRadius: BorderRadius.circular(6),
+              child: LinearProgressIndicator(
+                value: value,
+                minHeight: 7,
+                backgroundColor: Colors.white.withOpacity(0.1),
+                valueColor: const AlwaysStoppedAnimation(Color(0xFF6C5CE7)),
+              ),
+            );
+          },
+        ),
+      ],
+    );
+  }
+
+  Widget _textContent(String name) {
+    return Row(
+      children: [
+        Expanded(
+          child: Text(name, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w600, fontSize: 14)),
+        ),
+        if (result.color != null)
+          Container(
+            width: 16,
+            height: 16,
+            margin: const EdgeInsets.symmetric(horizontal: 8),
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              color: result.color,
+              border: Border.all(color: Colors.white24),
+            ),
+          ),
+        Text(result.text, style: const TextStyle(color: Color(0xFF00CEC9), fontWeight: FontWeight.bold)),
+      ],
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final name = _isArabic ? result.def.ar : result.def.en;
+    return _GlassCard(
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+      child: result.def.type == _MetricType.percent ? _percentContent(name) : _textContent(name),
+    );
+  }
+}
+
+class ResultsScreen extends StatelessWidget {
+  final File imageFile;
+  final ScanResult result;
+  const ResultsScreen({super.key, required this.imageFile, required this.result});
+
+  Widget _matchRow(_AnimalDef animal, int percent) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 8),
+      child: Row(
+        children: [
+          Text(animal.emoji, style: const TextStyle(fontSize: 26)),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  _isArabic ? animal.ar : animal.en,
+                  style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w600),
+                ),
+                const SizedBox(height: 6),
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(6),
+                  child: LinearProgressIndicator(
+                    value: percent / 100,
+                    minHeight: 6,
+                    backgroundColor: Colors.white.withOpacity(0.1),
+                    valueColor: const AlwaysStoppedAnimation(Color(0xFF6C5CE7)),
                   ),
                 ),
-              ),
+              ],
             ),
-            // Placeholder for a banner ad at the bottom of the result page.
-            const SizedBox.shrink(),
-          ],
+          ),
+          const SizedBox(width: 12),
+          Text('$percent%', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
+        ],
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      body: _AnimatedBackground(
+        child: SafeArea(
+          child: ListView(
+            padding: const EdgeInsets.fromLTRB(20, 20, 20, 40),
+            children: [
+              Center(
+                child: Container(
+                  width: 150,
+                  height: 150,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    border: Border.all(color: const Color(0xFF6C5CE7), width: 3),
+                    boxShadow: [
+                      BoxShadow(color: const Color(0xFF6C5CE7).withOpacity(0.5), blurRadius: 30, spreadRadius: 4),
+                    ],
+                  ),
+                  child: ClipOval(child: Image.file(imageFile, fit: BoxFit.cover)),
+                ),
+              ),
+              const SizedBox(height: 18),
+              Center(
+                child: Text(tr('resultsTitle'), style: TextStyle(color: Colors.white.withOpacity(0.7), fontSize: 14)),
+              ),
+              const SizedBox(height: 6),
+              Center(
+                child: Text(
+                  '${result.primary.emoji}  ${_isArabic ? result.primary.ar : result.primary.en}',
+                  style: const TextStyle(color: Colors.white, fontSize: 26, fontWeight: FontWeight.bold),
+                  textAlign: TextAlign.center,
+                ),
+              ),
+              const SizedBox(height: 8),
+              Center(child: _AnimatedPercentText(target: result.primaryPercent)),
+              const SizedBox(height: 28),
+              Text(tr('topMatches'), style: const TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.bold)),
+              const SizedBox(height: 12),
+              _GlassCard(
+                child: Column(children: result.topMatches.map((e) => _matchRow(e.key, e.value)).toList()),
+              ),
+              const SizedBox(height: 28),
+              Text(tr('fullReport'), style: const TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.bold)),
+              const SizedBox(height: 12),
+              ...result.metrics.map(
+                (m) => Padding(padding: const EdgeInsets.only(bottom: 12), child: _MetricCard(result: m)),
+              ),
+              const SizedBox(height: 12),
+              ElevatedButton.icon(
+                onPressed: () {
+                  showBannerAd();
+                  Navigator.of(context).popUntil((route) => route.isFirst);
+                },
+                icon: const Icon(Icons.refresh),
+                label: Text(tr('scanAgain')),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: const Color(0xFF00CEC9),
+                  foregroundColor: Colors.black,
+                  padding: const EdgeInsets.symmetric(vertical: 16),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );

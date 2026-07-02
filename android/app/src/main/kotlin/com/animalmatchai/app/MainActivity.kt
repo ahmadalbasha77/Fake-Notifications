@@ -1,4 +1,4 @@
-package com.faceinsightai.app
+package com.animalmatchai.app
 
 import io.flutter.embedding.android.FlutterActivity
 
